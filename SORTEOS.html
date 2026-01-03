@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>MERINO MOTORS E.R.L</title>
+  <link rel="stylesheet" href="stylessorteos.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <style>
+    #btnConfirmarCompra:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .modal { display: none; position: fixed; top:0; left:0; width:100%; height:100%; background: rgba(0,0,0,0.5); justify-content:center; align-items:center; }
+    .modal-contenido { background:#fff; padding:20px; border-radius:8px; width:350px; max-width:90%; }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h1>CONSULTA TUS TICKETS</h1>
+    <input type="text" id="inputDni" placeholder="Ingresa el DNI" />
+    <br />
+    <button id="btnBuscar" onclick="buscarDni()" disabled>Buscar</button>
+    <button id="btnComprar" onclick="ComprarTickets()">¡Comprar Tickets!</button>
+    <div class="resultado" id="resultado"></div>
+  </div>
+
+  <!-- MODAL DE COMPRA -->
+  <div id="modalCompra" class="modal">
+    <div class="modal-contenido">
+      <!-- PASO 0: INSTRUCCIONES -->
+    <div id="paso0">
+      <h2>Instrucciones para comprar tickets</h2>
+      <ol>
+        <li>Registra tus datos solo con tu dni y tu N°Telefono.</li>
+        <li>Realiza el pago en la billetera digital YAPE.</li>
+        <li>Guarda una captura del pago realizado.</li>
+        <li>Vuelve a la pagina y haz clic en "Enviar WhatsApp" para notificar tu pago.</li>
+        <li>Sube la captura en el Paso 2 para habilitar "Confirmar Compra".</li>
+        <li>Finalmente, confirma la compra para registrar tus tickets.</li>
+      </ol>
+      <button onclick="mostrarPaso(1)">Comenzar →</button>
+    </div>
+
+      <!-- PASO 1 -->
+      <div id="paso1">
+        <h2>DATOS DEL CLIENTE</h2>
+        <label>DNI:</label>
+        <input type="text" id="dniModal">
+
+        <label>Nombre:</label>
+        <input type="text" id="nombreModal">
+
+        <label>Teléfono:</label>
+        <input type="text" id="telefonoModal">
+
+        <label>Cantidad de Tickets:</label>
+        <input type="number" id="cantidadCompra" value="1" readonly>
+
+        <button onclick="mostrarPaso(2)">Siguiente →</button>
+      </div>
+
+      <!-- PASO 2 -->
+      <div id="paso2" style="display:none;">
+        <h2>Pago</h2>
+        <p><strong>Total a pagar:</strong> <span id="montoTotal">S/ 5.00</span></p>
+
+        <img id="qrYapeImg" src="/imagenes/qr-yape.jpeg" width="140" style="margin-top:10px;border:1px solid #ccc;border-radius:8px;">
+        <p id="montoTextoQR" style="font-weight:bold;margin-top:10px;">Monto a pagar: S/ 5.00</p>
+
+        <!-- Subida de captura de pago -->
+        <label for="capturaPago" style="margin-top:10px;display:block;">Sube tu captura de pago:</label>
+        <input type="file" id="capturaPago" accept="image/*,application/pdf">
+
+        <div class="modal-btns" style="margin-top:15px;">
+          <button onclick="mostrarPaso(1)">← Atrás</button>
+          <button id="btnConfirmarCompra" onclick="confirmarCompra()" disabled>Confirmar Compra</button>
+          <button onclick="cerrarModal()">Cancelar</button>
+          <button onclick="enviarWhatsApp()">Enviar WhatsApp</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let datos = [];
+    const precioTicket = 5;
+
+    // =========================
+    //  CARGAR ARCHIVO JSON
+    // =========================
+    async function cargarDatos() {
+      try {
+        const resp = await fetch('./ReporteTickets/Reporte.json');
+        datos = await resp.json();
+        document.getElementById("btnBuscar").disabled = false;
+      } catch (error) {
+        console.error('Error cargando JSON:', error);
+      }
+    }
+
+    window.onload = () => cargarDatos();
+
+    // =========================
+    //  BUSCAR DNI EN JSON LOCAL
+    // =========================
+    function buscarDni() {
+      const dni = document.getElementById("inputDni").value.trim();
+      const divResultado = document.getElementById("resultado");
+      divResultado.classList.remove("mostrar");
+
+      const tickets = datos.filter(p => p.DNI.trim() === dni);
+
+      if (tickets.length > 0) {
+        const cliente = tickets[0].Cliente;
+        const telefono = tickets[0].Telefono;
+        
+        let lista = "<ol>";
+        tickets.forEach((t, i) => {
+          lista += `<li style="animation-delay:${(i+1)*0.1}s">
+                      <strong>N° TICKET:</strong> ${t.Contador} - 
+                      <strong>FECHA:</strong> ${t.Fecha}
+                    </li>`;
+        });
+        lista += "</ol>";
+
+        divResultado.innerHTML = `
+          <p><strong>DNI:</strong> ${dni}</p>
+          <p><strong>Cliente:</strong> ${cliente}</p>
+          <p><strong>Teléfono:</strong> ${telefono}</p>
+          <p><strong>Total Tickets:</strong> ${tickets.length}</p>
+          <h3>Lista de Tickets:</h3>${lista}`;
+
+        divResultado.classList.add("mostrar");
+
+      } else {
+        divResultado.innerHTML = `<p class="no-encontrado">No se encontró el DNI ingresado.</p>`;
+      }
+    }
+
+    // =========================
+    //  MODAL DE COMPRA
+    // =========================
+    
+    function ComprarTickets() {
+      actualizarMonto();
+      mostrarPaso(0);
+      document.getElementById("modalCompra").style.display = "flex";
+
+      // Bloquear Confirmar Compra al abrir modal
+      const btnConfirmar = document.getElementById("btnConfirmarCompra");
+      btnConfirmar.disabled = true;
+      btnConfirmar.style.opacity = 0.5;
+      btnConfirmar.style.cursor = "not-allowed";
+    }
+
+    function cerrarModal() {
+      document.getElementById("modalCompra").style.display = "none";
+      document.getElementById("capturaPago").value = ""; // limpiar captura
+    }
+
+    function mostrarPaso(n) {
+      document.getElementById("paso0").style.display = n === 0 ? "block" : "none";
+      document.getElementById("paso1").style.display = n === 1 ? "block" : "none";
+      document.getElementById("paso2").style.display = n === 2 ? "block" : "none";
+    }
+
+    function generarQRYape(monto) {
+      document.getElementById("montoTextoQR").innerText = "Monto a pagar: S/ " + monto.toFixed(2);
+    }
+
+    function actualizarMonto() {
+      const cant = parseInt(document.getElementById("cantidadCompra").value) || 1;
+      const monto = cant * precioTicket;
+      document.getElementById("montoTotal").innerText = "S/ " + monto.toFixed(2);
+      generarQRYape(monto);
+    }
+
+    // =========================
+    //  ENVIAR WHATSAPP
+    // =========================
+    function enviarWhatsApp() {
+      const dni = document.getElementById("dniModal").value;
+      const nombre = document.getElementById("nombreModal").value;
+      const telefono = document.getElementById("telefonoModal").value;
+      const cant = document.getElementById("cantidadCompra").value;
+      const monto = cant * precioTicket;
+
+      const mensaje = encodeURIComponent(
+        `Hola, deseo confirmar la compra.\n\nDNI: ${dni}\nNombre: ${nombre}\nTeléfono: ${telefono}\nTickets: ${cant}\nMonto: S/ ${monto.toFixed(2)}`
+      );
+      window.open(`https://wa.me/51979961506?text=${mensaje}`, "_blank");
+      alert("Ahora sube la captura de pago para habilitar Confirmar Compra");
+    }
+
+    // =========================
+    //  SUBIR CAPTURA DE PAGO
+    // =========================
+    const capturaInput = document.getElementById("capturaPago");
+    const btnConfirmar = document.getElementById("btnConfirmarCompra");
+
+    capturaInput.addEventListener("change", () => {
+      if (capturaInput.files.length > 0) {
+        btnConfirmar.disabled = false;
+        btnConfirmar.style.opacity = 1;
+        btnConfirmar.style.cursor = "pointer";
+      } else {
+        btnConfirmar.disabled = true;
+        btnConfirmar.style.opacity = 0.5;
+        btnConfirmar.style.cursor = "not-allowed";
+      }
+    });
+
+    async function autocompletarDNI(dni) {
+      if (dni.length !== 8) return;
+
+      try {
+        const resp = await fetch('http://localhost:3000/api/dni', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ dni })
+        });
+
+        const data = await resp.json();
+        if (data.success) {
+          document.getElementById("nombreModal").value = data.data.nombre_completo ?? "";
+        }
+
+      } catch (err) {
+        console.error('Error autocompletando DNI:', err);
+      }
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      const dniInput = document.getElementById("dniModal");
+      if (dniInput) {
+        dniInput.addEventListener("input", e => {
+          autocompletarDNI(e.target.value.trim());
+        });
+      }
+    });
+
+    // =========================
+    //  CONFIRMAR COMPRA
+    // =========================
+    async function confirmarCompra() {
+      const dni = document.getElementById("dniModal").value.trim();
+      const nombre = document.getElementById("nombreModal").value.trim();
+      const telefono = document.getElementById("telefonoModal").value.trim();
+      const cant = parseInt(document.getElementById("cantidadCompra").value);
+      const monto = cant * precioTicket;
+
+      if (!dni || !nombre || !telefono) {
+        alert("Complete todos los datos");
+        return;
+      }
+
+      if (capturaInput.files.length === 0) {
+        alert("Debes subir la captura de pago");
+        return;
+      }
+
+      try {
+        // Aquí podrías subir la captura al servidor si quieres
+        // const formData = new FormData();
+        // formData.append('captura', capturaInput.files[0]);
+
+        await fetch('http://localhost:3000/guardar-ticket', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            DNI: dni,
+            Cliente: nombre,
+            Telefono: telefono,
+            Cantidad: cant,
+            Monto: monto,
+            Fecha: new Date().toLocaleDateString(),
+            Hora: new Date().toLocaleTimeString(),
+            MetodoPago: "YAPE",
+            Local: "PaginaWeb"
+          })
+        });
+
+        alert("Compra registrada correctamente ✔");
+        cerrarModal();
+
+      } catch (err) {
+        console.error(err);
+        alert("Error guardando ticket");
+      }
+    }
+  </script>
+</body>
+</html>
